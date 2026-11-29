@@ -30,7 +30,8 @@
       form.appendChild(b);
       form.onsubmit = (e) => { e.preventDefault(); runHoroscope(); };
     }
-    const cSel = form.elements.country, citySel = form.elements.city;
+    const cSel = form.elements.country;
+    setupCityCombo(form);
     cSel.innerHTML = S.countries.map(c => `<option value="${c.code}">${c.name}</option>`).join('');
     cSel.value = S.countries.some(c => c.code === 'IN') ? 'IN' : S.countries[0].code;
     cSel.onchange = () => loadCities(form);
@@ -40,14 +41,105 @@
   async function loadCities(form) {
     const cities = await (await fetch(API + '/cities/' + form.elements.country.value)).json();
     form._cities = cities;
-    form.elements.city.innerHTML = cities.map((c, i) => `<option value="${i}">${c.name}</option>`).join('');
-    const hyd = cities.findIndex(c => /Hyderabad/i.test(c.name));
-    if (hyd >= 0) form.elements.city.value = hyd;
+    form._cityKeys = cities.map(c => normKey(c.name));
+    const hyd = cities.findIndex(c => /^Hyderabad\b/i.test(c.name));
+    pickCity(form, hyd >= 0 ? hyd : (cities.length ? 0 : -1));
+  }
+
+  // ------------------------------------------------------------ searchable city box
+  // Type any part of a name ("goda", "rajah", "karim"); matches that start the name come first, then
+  // matches at the start of any word (town, district or state), then anywhere. Accents and case are
+  // ignored. Focusing the box shows the whole list, so browsing still works. Only listed places can be
+  // chosen; for anywhere else use the Lat / Lon fields.
+  const normKey = (t) => String(t).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const MAX_SHOWN = 60;
+
+  function pickCity(form, i) {
+    const f = form.elements;
+    f.city.value = i >= 0 ? i : '';
+    f.cityq.value = f.cityq.title = i >= 0 ? form._cities[i].name : '';
+    closeCombo(form);
+  }
+
+  function closeCombo(form) {
+    const list = form.querySelector('.combo-list');
+    list.hidden = true; form.elements.cityq.setAttribute('aria-expanded', 'false');
+  }
+
+  function cityMatches(form, q) {
+    const keys = form._cityKeys || [];
+    q = normKey(q).trim();
+    if (!q) return keys.map((_, i) => i);
+    const hits = [];
+    keys.forEach((k, i) => {
+      const pos = k.indexOf(q);
+      if (pos < 0) return;
+      const rank = pos === 0 ? 0 : /[\s,(\-]/.test(k[pos - 1]) ? 1 : 2;
+      hits.push([rank, i]);
+    });
+    hits.sort((a, b) => a[0] - b[0] || a[1] - b[1]);          // the city list is already alphabetical
+    return hits.map(h => h[1]);
+  }
+
+  function showCombo(form, q) {
+    const list = form.querySelector('.combo-list'), cities = form._cities || [];
+    const idx = cityMatches(form, q), nq = normKey(q).trim();
+    form._shown = idx.slice(0, MAX_SHOWN); form._active = form._shown.length ? 0 : -1;
+    const sel = +form.elements.city.value;
+    if (!nq && form._shown.includes(sel)) form._active = form._shown.indexOf(sel);
+    const mark = (name) => {
+      if (!nq) return esc(name);
+      const p = normKey(name).indexOf(nq);
+      return p < 0 ? esc(name) : esc(name.slice(0, p)) + '<mark>' + esc(name.slice(p, p + nq.length)) + '</mark>' + esc(name.slice(p + nq.length));
+    };
+    list.innerHTML = form._shown.length
+      ? form._shown.map((ci, k) => `<li role="option" data-i="${ci}" class="${k === form._active ? 'act' : ''}">${mark(cities[ci].name)}</li>`).join('')
+        + (idx.length > MAX_SHOWN ? `<li class="more">${T(`+${idx.length - MAX_SHOWN} more — keep typing`, `ఇంకా ${idx.length - MAX_SHOWN} — మరింత టైప్ చేయండి`)}</li>` : '')
+      : `<li class="none">${T('No match. Check the country, or use Lat / Lon below.', 'సరిపోలే ప్రదేశం లేదు. దేశం సరిచూడండి, లేదా క్రింద అక్షాంశ / రేఖాంశం ఇవ్వండి.')}</li>`;
+    list.hidden = false; form.elements.cityq.setAttribute('aria-expanded', 'true');
+    const act = list.querySelector('.act'); if (act) act.scrollIntoView({ block: 'nearest' });
+  }
+
+  function moveActive(form, d) {
+    if (!form._shown || !form._shown.length) return;
+    form._active = (form._active + d + form._shown.length) % form._shown.length;
+    const lis = form.querySelectorAll('.combo-list li[data-i]');
+    lis.forEach((li, k) => li.classList.toggle('act', k === form._active));
+    lis[form._active].scrollIntoView({ block: 'nearest' });
+  }
+
+  function setupCityCombo(form) {
+    const inp = form.elements.cityq, list = form.querySelector('.combo-list');
+    const reopen = () => { if (!list.hidden) return; inp.select(); showCombo(form, ''); };
+    inp.addEventListener('focus', reopen);
+    inp.addEventListener('click', reopen);            // box still focused after a keyboard pick
+    inp.addEventListener('input', () => showCombo(form, inp.value));
+    inp.addEventListener('keydown', (e) => {
+      const open = !list.hidden;
+      if (e.key === 'ArrowDown') { e.preventDefault(); open ? moveActive(form, 1) : showCombo(form, inp.value); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); if (open) moveActive(form, -1); }
+      else if (e.key === 'Enter') {
+        if (open) { e.preventDefault(); if (form._active >= 0) pickCity(form, form._shown[form._active]); }
+      } else if (e.key === 'Escape') { if (open) { e.preventDefault(); pickCity(form, +form.elements.city.value); } }
+      else if (e.key === 'Tab' && open && form._active >= 0 && normKey(inp.value).trim()) pickCity(form, form._shown[form._active]);
+    });
+    // mousedown (not click) so the choice lands before the input loses focus
+    list.addEventListener('mousedown', (e) => {
+      const li = e.target.closest('li[data-i]'); e.preventDefault();
+      if (li) pickCity(form, +li.dataset.i);
+    });
+    inp.addEventListener('blur', () => {
+      if (list.hidden) return;
+      // leaving the box: take an exact or single match, otherwise keep the previous choice
+      const q = normKey(inp.value).trim(), m = cityMatches(form, inp.value);
+      const exact = m.find(i => form._cityKeys[i] === q || form._cityKeys[i].split(',')[0] === q);
+      pickCity(form, exact ?? (q && m.length === 1 ? m[0] : +form.elements.city.value));
+    });
   }
 
   function readForm(form) {
     const f = form.elements;
-    const city = form._cities[f.city.value] || {};
+    const city = (f.city.value !== '' && form._cities[f.city.value]) || {};
     const manual = f.lat.value !== '' || f.lon.value !== '';
     if (manual && (f.lat.value === '' || f.lon.value === ''))
       throw new Error(T('Enter both latitude and longitude', 'అక్షాంశం, రేఖాంశం రెండూ నింపండి'));
@@ -65,6 +157,7 @@
     document.documentElement.lang = l === 'telugu' ? 'te' : 'en';
     $$('.lang button').forEach(b => b.classList.toggle('on', b.dataset.lang === l));
     $$('[data-te]').forEach(el => el.textContent = l === 'telugu' ? el.dataset.te : el.dataset.en);
+    $$('[data-ph-te]').forEach(el => el.placeholder = l === 'telugu' ? el.dataset.phTe : el.dataset.phEn);
     if (S.horo) renderAll();
     if (S.match) renderMatch();
   }

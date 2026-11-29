@@ -4,3 +4,4 @@
 4. Remidies added
 5. Language fine tuned
 6. PDF Export feature added
+7. Location updated to search box

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{ brand_name }}</title>
   <link rel="icon" type="image/svg+xml" href="{{ subpath }}/static/images/favicon.svg?v=2">
-  <link rel="stylesheet" href="{{ subpath }}/static/css/app.css?v=8">
+  <link rel="stylesheet" href="{{ subpath }}/static/css/app.css?v=9">
 </head>
 <body>
 <div class="wrap">
@@ -69,7 +69,14 @@
   <label><span data-te="తేదీ" data-en="Date">తేదీ</span><input type="date" name="date" required></label>
   <label><span data-te="సమయం" data-en="Time">సమయం</span><input type="time" step="1" name="time" required></label>
   <label><span data-te="దేశం" data-en="Country">దేశం</span><select name="country"></select></label>
-  <label><span data-te="నగరం" data-en="City">నగరం</span><select name="city"></select></label>
+  <label class="combo-wrap"><span data-te="నగరం" data-en="City">నగరం</span>
+    <div class="combo">
+      <input name="cityq" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false"
+             data-ph-te="టైప్ చేసి వెతకండి…" data-ph-en="Type to search…" placeholder="టైప్ చేసి వెతకండి…">
+      <input type="hidden" name="city">
+      <ul class="combo-list" role="listbox" hidden></ul>
+    </div>
+  </label>
   <details class="manual"><summary data-te="అక్షాంశ / రేఖాంశం (ఐచ్ఛికం)" data-en="Lat / Lon (optional)">అక్షాంశ / రేఖాంశం (ఐచ్ఛికం)</summary>
     <label>Lat<input name="lat" type="number" step="0.0001"></label>
     <label>Lon<input name="lon" type="number" step="0.0001"></label>
@@ -78,6 +85,6 @@
 </template>
 
 <script>window.SUBPATH = "{{ subpath }}";</script>
-<script src="{{ subpath }}/static/js/app.js?v=8"></script>
+<script src="{{ subpath }}/static/js/app.js?v=9"></script>
 </body>
 </html>
